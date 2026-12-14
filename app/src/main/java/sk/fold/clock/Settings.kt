@@ -1,0 +1,40 @@
+package sk.fold.clock
+
+import android.content.Context
+import androidx.compose.ui.graphics.Color
+
+enum class ClockStyle(val label: String) { Bold("Výrazné"), Analog("Ručičky"), Thin("Tenké"), Stack("Stĺpec") }
+enum class NightMode(val label: String) { Auto("Auto 22–6"), On("Zapnutý"), Off("Vypnutý") }
+
+val Accents = listOf(
+    Color(0xFF7FD6FF), // ľadová modrá
+    Color(0xFFFFB86B), // jantár
+    Color(0xFF9BE59B), // mätová
+    Color(0xFFFF8FB1), // ružová
+    Color(0xFFFFFFFF), // biela
+)
+
+data class Settings(
+    val style: Int = 0,
+    val accent: Int = 0,
+    val use24h: Boolean = true,
+    val seconds: Boolean = false,
+    val night: NightMode = NightMode.Auto,
+) {
+    fun save(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE).edit()
+        .putInt("style", style).putInt("accent", accent).putBoolean("24h", use24h)
+        .putBoolean("sec", seconds).putString("night", night.name).apply()
+
+    companion object {
+        fun load(ctx: Context): Settings {
+            val p = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
+            return Settings(
+                style = p.getInt("style", 0).coerceIn(0, ClockStyle.entries.size - 1),
+                accent = p.getInt("accent", 0).coerceIn(0, Accents.size - 1),
+                use24h = p.getBoolean("24h", true),
+                seconds = p.getBoolean("sec", false),
+                night = runCatching { NightMode.valueOf(p.getString("night", "Auto")!!) }.getOrDefault(NightMode.Auto),
+            )
+        }
+    }
+}

@@ -1,0 +1,2 @@
+-keep class sk.fold.clock.MainActivity
+-keep class sk.fold.clock.ClockDream
