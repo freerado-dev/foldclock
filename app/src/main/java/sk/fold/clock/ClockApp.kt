@@ -41,6 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -94,6 +97,9 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     }
 
     var showMenu by remember { mutableStateOf(false) }
+    var showLooks by remember { mutableStateOf(false) }
+    var gen by remember { mutableIntStateOf(0) }
+    key(gen) {
     LaunchedEffect(showMenu, settings) { if (showMenu) { delay(8000); showMenu = false } }
 
     val pager = rememberPagerState(initialPage = settings.page) { Settings.PAGES }
@@ -114,6 +120,7 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .graphicsLayer { rotationZ = if (settings.flip) 180f else 0f }
             .clickable(remember { MutableInteractionSource() }, null) { showMenu = !showMenu },
     ) {
         Box(Modifier.fillMaxSize().offset { shift }.padding(horizontal = 24.dp, vertical = 16.dp)) {
@@ -140,10 +147,32 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             }
         }
         PageDots(pager.currentPage, Settings.PAGES, dim, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), visible = showMenu)
+        if (settings.battery) ChargingBadge(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 20.dp))
         AnimatedVisibility(showMenu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            SettingsBar(settings, ::update)
+            SettingsBar(settings, ::update, onLooks = { showMenu = false; showLooks = true })
         }
+        if (showLooks) LooksGallery(
+            onPick = { look ->
+                look.apply(ctx)
+                update(Settings.load(ctx))
+                showLooks = false
+                gen++
+            },
+            onClose = { showLooks = false },
+        )
     }
+    }
+    }
+}
+
+@Composable
+private fun ChargingBadge(modifier: Modifier) {
+    val b = rememberBattery()
+    if (!b.second) return
+    val pal = LocalPalette.current
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.BatteryChargingFull, null, tint = pal.accent, modifier = Modifier.size(18.dp))
+        Text("${b.first} %", color = pal.dim, fontSize = 14.sp)
     }
 }
 
@@ -154,13 +183,20 @@ private fun ClockPager(
 ) {
     HorizontalPager(pager, modifier) { page ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (page == 0) WidgetsPage() else when (ClockStyle.entries[page - 1]) {
-                ClockStyle.Bold -> DigitalClock(now, s, main, accent, FontWeight.Black)
-                ClockStyle.Thin -> DigitalClock(now, s, main, accent, FontWeight.Thin)
-                ClockStyle.Stack -> StackClock(now, s, main, accent)
-                ClockStyle.Analog -> AnalogClock(now, s, main, accent)
-            }
+            if (page == 0) WidgetsPage() else FullClock(ClockStyle.entries[page - 1], now, s, main, accent)
         }
+    }
+}
+
+@Composable
+fun FullClock(style: ClockStyle, now: LocalDateTime, s: Settings, main: Color, accent: Color) {
+    when (style) {
+        ClockStyle.Bold -> DigitalClock(now, s, main, accent, FontWeight.Black)
+        ClockStyle.Thin -> DigitalClock(now, s, main, accent, FontWeight.Thin)
+        ClockStyle.Stack -> StackClock(now, s, main, accent)
+        ClockStyle.Analog -> AnalogClock(now, s, main, accent)
+        ClockStyle.Serif -> DigitalClock(now, s, main, accent, FontWeight.Normal, FontFamily.Serif, blink = false)
+        ClockStyle.Neon -> DigitalClock(now, s, accent, accent, FontWeight.Light, FontFamily.Cursive, glow = true, blink = false)
     }
 }
 
@@ -174,17 +210,23 @@ private fun fitSize(w: Dp, h: Dp, chars: Float, lines: Int = 1): TextUnit {
 }
 
 @Composable
-fun DigitalClock(now: LocalDateTime, s: Settings, main: Color, accent: Color, weight: FontWeight) {
+fun DigitalClock(
+    now: LocalDateTime, s: Settings, main: Color, accent: Color, weight: FontWeight,
+    family: FontFamily = FontFamily.Default, glow: Boolean = false, blink: Boolean = true,
+) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val h = hourText(now, s)
         val m = "%02d".format(now.minute)
         val chars = h.length + 2.6f + if (s.seconds) 0f else 0f
         val size = fitSize(maxWidth, maxHeight * if (s.seconds) 0.8f else 1f, chars)
-        val style = TextStyle(fontSize = size, fontWeight = weight, fontFeatureSettings = "tnum", lineHeight = size)
+        val style = TextStyle(
+            fontSize = size, fontWeight = weight, fontFamily = family, fontFeatureSettings = "tnum", lineHeight = size,
+            shadow = if (glow) Shadow(accent, Offset.Zero, 48f) else null,
+        )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(h, style = style, color = main)
-                Text(":", style = style, color = accent.copy(alpha = if (now.second % 2 == 0) 1f else 0.35f))
+                Text(":", style = style, color = accent.copy(alpha = if (!blink || now.second % 2 == 0) 1f else 0.35f))
                 Text(m, style = style, color = accent)
                 if (!s.use24h) Text(if (now.hour < 12) " AM" else " PM", style = style.copy(fontSize = size * 0.18f), color = main)
             }
@@ -278,7 +320,7 @@ private fun nextAlarm(ctx: Context): String? {
 }
 
 @Composable
-private fun rememberBattery(): Pair<Int, Boolean> {
+fun rememberBattery(): Pair<Int, Boolean> {
     val ctx = LocalContext.current
     var state by remember { mutableStateOf(0 to false) }
     DisposableEffect(Unit) {
@@ -308,7 +350,7 @@ private fun PageDots(current: Int, count: Int, color: Color, modifier: Modifier,
 }
 
 @Composable
-private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit) {
+private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, onLooks: () -> Unit) {
     Column(
         Modifier
             .padding(16.dp)
@@ -338,6 +380,11 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit) {
             }
             Pill(if (s.use24h) "24 h" else "12 h", true) { onChange(s.copy(use24h = !s.use24h)) }
             Pill("Sekundy", s.seconds) { onChange(s.copy(seconds = !s.seconds)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Vzhľady", true, onLooks)
+            Pill("Otočiť 180°", s.flip) { onChange(s.copy(flip = !s.flip)) }
+            Pill("Batéria pri nabíjaní", s.battery) { onChange(s.copy(battery = !s.battery)) }
         }
         if (!LocalInDream.current) AutoStartPill(s, onChange)
     }

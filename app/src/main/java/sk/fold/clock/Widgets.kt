@@ -48,7 +48,7 @@ private val Sk = Locale("sk", "SK")
 
 enum class Widget(val label: String) {
     Clock("Hodiny"), Analog("Ručičky"), Calendar("Kalendár"), Weather("Počasie"),
-    Events("Udalosti"), Media("Hudba"), Photos("Fotky"),
+    Events("Udalosti"), Media("Hudba"), Photos("Fotky"), Day("Deň"), Battery("Batéria"),
 }
 
 /** Dva widgety vedľa seba (na výšku pod sebou), každý sa prepína potiahnutím hore/dole. */
@@ -79,15 +79,7 @@ private fun WidgetStack(id: String, default: Int, modifier: Modifier) {
     Box(modifier) {
         VerticalPager(state, Modifier.fillMaxSize()) { page ->
             Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
-                when (Widget.entries[page]) {
-                    Widget.Clock -> ClockWidget()
-                    Widget.Analog -> AnalogClock(LocalNow.current, LocalSettings.current, pal.main, pal.accent)
-                    Widget.Calendar -> CalendarWidget()
-                    Widget.Weather -> WeatherWidget()
-                    Widget.Events -> EventsWidget()
-                    Widget.Media -> MediaWidget()
-                    Widget.Photos -> PhotosWidget()
-                }
+                WidgetContent(Widget.entries[page])
             }
         }
         if (showDots) Column(
@@ -97,6 +89,65 @@ private fun WidgetStack(id: String, default: Int, modifier: Modifier) {
             repeat(count) { i ->
                 Box(Modifier.size(6.dp).clip(CircleShape).background(if (i == state.currentPage) pal.main else pal.main.copy(alpha = 0.25f)))
             }
+        }
+    }
+}
+
+@Composable
+fun WidgetContent(w: Widget) {
+    val pal = LocalPalette.current
+    when (w) {
+        Widget.Clock -> ClockWidget()
+        Widget.Analog -> AnalogClock(LocalNow.current, LocalSettings.current, pal.main, pal.accent)
+        Widget.Calendar -> CalendarWidget()
+        Widget.Weather -> WeatherWidget()
+        Widget.Events -> EventsWidget()
+        Widget.Media -> MediaWidget()
+        Widget.Photos -> PhotosWidget()
+        Widget.Day -> DayWidget()
+        Widget.Battery -> BatteryWidget()
+    }
+}
+
+// ---------- Veľký dátum ----------
+
+@Composable
+private fun DayWidget() {
+    val now = LocalNow.current
+    val pal = LocalPalette.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val big = min(maxHeight.value * 0.55f, maxWidth.value * 0.5f)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(now.format(DateTimeFormatter.ofPattern("EEEE", Sk)).replaceFirstChar { it.uppercase() }, color = pal.accent, fontSize = (big * 0.16f).sp, fontWeight = FontWeight.SemiBold)
+            Text("${now.dayOfMonth}", color = pal.main, fontSize = big.sp, lineHeight = big.sp, fontWeight = FontWeight.Light)
+            Text(now.format(DateTimeFormatter.ofPattern("LLLL yyyy", Sk)).replaceFirstChar { it.uppercase() }, color = pal.dim, fontSize = (big * 0.14f).sp)
+        }
+    }
+}
+
+// ---------- Batéria ----------
+
+@Composable
+private fun BatteryWidget() {
+    val pal = LocalPalette.current
+    val (level, charging) = rememberBattery()
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val d = min(maxWidth.value, maxHeight.value) * 0.8f
+        androidx.compose.foundation.Canvas(Modifier.size(d.dp)) {
+            val stroke = size.minDimension * 0.07f
+            val inset = stroke / 2
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+            val tl = androidx.compose.ui.geometry.Offset(inset, inset)
+            drawArc(pal.main.copy(alpha = 0.15f), 0f, 360f, false, tl, arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawArc(
+                if (level <= 15 && !charging) Color(0xFFFF5A4E) else pal.accent, -90f, 360f * level / 100f, false, tl, arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(if (charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd, null, tint = pal.accent, modifier = Modifier.size((d * 0.14f).dp))
+            Text("$level %", color = pal.main, fontSize = (d * 0.2f).sp, fontWeight = FontWeight.Bold)
+            Text(if (charging) "Nabíja sa" else "Batéria", color = pal.dim, fontSize = (d * 0.07f).sp)
         }
     }
 }

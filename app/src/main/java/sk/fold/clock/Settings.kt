@@ -3,7 +3,7 @@ package sk.fold.clock
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 
-enum class ClockStyle(val label: String) { Bold("Výrazné"), Analog("Ručičky"), Thin("Tenké"), Stack("Stĺpec") }
+enum class ClockStyle(val label: String) { Bold("Výrazné"), Analog("Ručičky"), Thin("Tenké"), Stack("Stĺpec"), Serif("Elegantné"), Neon("Neón") }
 enum class NightMode(val label: String) { Auto("Auto 22–6"), On("Zapnutý"), Off("Vypnutý") }
 
 val Accents = listOf(
@@ -22,13 +22,16 @@ data class Settings(
     val seconds: Boolean = false,
     val night: NightMode = NightMode.Auto,
     val autoStart: Boolean = false,
+    val battery: Boolean = true,
+    val flip: Boolean = false,
 ) {
     fun save(ctx: Context) = prefs(ctx).edit()
         .putInt("page", page).putInt("accent", accent).putBoolean("24h", use24h)
-        .putBoolean("sec", seconds).putString("night", night.name).putBoolean("auto", autoStart).apply()
+        .putBoolean("sec", seconds).putString("night", night.name).putBoolean("auto", autoStart)
+        .putBoolean("batt", battery).putBoolean("flip", flip).apply()
 
     companion object {
-        const val PAGES = 1 + 4
+        val PAGES get() = 1 + ClockStyle.entries.size
         fun prefs(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
         fun load(ctx: Context): Settings {
             val p = prefs(ctx)
@@ -39,6 +42,8 @@ data class Settings(
                 seconds = p.getBoolean("sec", false),
                 night = runCatching { NightMode.valueOf(p.getString("night", "Auto")!!) }.getOrDefault(NightMode.Auto),
                 autoStart = p.getBoolean("auto", false),
+                battery = p.getBoolean("batt", true),
+                flip = p.getBoolean("flip", false),
             )
         }
     }
