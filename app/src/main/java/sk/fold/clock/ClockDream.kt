@@ -35,6 +35,7 @@ class ClockDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
             setContent {
                 ClockApp(
                     posture = Posture(),
+                    inDream = true,
                     setBrightness = { b ->
                         window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = b } }
                     },

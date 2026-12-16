@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -57,8 +59,13 @@ import kotlin.random.Random
 private val NightRed = Color(0xFFB3261E)
 private val Sk = Locale("sk", "SK")
 
+data class Palette(val main: Color, val dim: Color, val accent: Color, val night: Boolean)
+val LocalPalette = staticCompositionLocalOf { Palette(Color.White, Color.Gray, Color.Cyan, false) }
+val LocalInDream = staticCompositionLocalOf { false }
+val LocalSettings = staticCompositionLocalOf { Settings() }
+
 @Composable
-fun ClockApp(posture: Posture, setBrightness: (Float) -> Unit) {
+fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit) {
     val ctx = LocalContext.current
     var settings by remember { mutableStateOf(Settings.load(ctx)) }
     fun update(s: Settings) { settings = s; s.save(ctx) }
@@ -89,13 +96,20 @@ fun ClockApp(posture: Posture, setBrightness: (Float) -> Unit) {
     var showMenu by remember { mutableStateOf(false) }
     LaunchedEffect(showMenu, settings) { if (showMenu) { delay(8000); showMenu = false } }
 
-    val pager = rememberPagerState(initialPage = settings.style) { ClockStyle.entries.size }
+    val pager = rememberPagerState(initialPage = settings.page) { Settings.PAGES }
     LaunchedEffect(pager.settledPage) {
-        if (pager.settledPage != settings.style) update(settings.copy(style = pager.settledPage))
+        if (pager.settledPage != settings.page) update(settings.copy(page = pager.settledPage))
     }
+    val onWidgets = pager.currentPage == 0
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    CompositionLocalProvider(
+        LocalPalette provides Palette(main, dim, accent, night),
+        LocalInDream provides inDream,
+        LocalSettings provides settings,
+        LocalNow provides now,
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -116,15 +130,20 @@ fun ClockApp(posture: Posture, setBrightness: (Float) -> Unit) {
             } else {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     ClockPager(pager, now, settings, main, accent, Modifier.weight(1f).fillMaxWidth())
-                    InfoPanel(now, main, dim, accent, big = !landscape)
-                    Spacer(Modifier.height(8.dp))
+                    AnimatedVisibility(!onWidgets) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            InfoPanel(now, main, dim, accent, big = !landscape)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
                 }
             }
         }
-        PageDots(pager.currentPage, ClockStyle.entries.size, dim, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), visible = showMenu)
+        PageDots(pager.currentPage, Settings.PAGES, dim, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), visible = showMenu)
         AnimatedVisibility(showMenu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             SettingsBar(settings, ::update)
         }
+    }
     }
 }
 
@@ -135,7 +154,7 @@ private fun ClockPager(
 ) {
     HorizontalPager(pager, modifier) { page ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when (ClockStyle.entries[page]) {
+            if (page == 0) WidgetsPage() else when (ClockStyle.entries[page - 1]) {
                 ClockStyle.Bold -> DigitalClock(now, s, main, accent, FontWeight.Black)
                 ClockStyle.Thin -> DigitalClock(now, s, main, accent, FontWeight.Thin)
                 ClockStyle.Stack -> StackClock(now, s, main, accent)
@@ -145,7 +164,7 @@ private fun ClockPager(
     }
 }
 
-private fun hourText(now: LocalDateTime, s: Settings): String =
+fun hourText(now: LocalDateTime, s: Settings): String =
     if (s.use24h) "%02d".format(now.hour) else ((now.hour + 11) % 12 + 1).toString()
 
 private fun fitSize(w: Dp, h: Dp, chars: Float, lines: Int = 1): TextUnit {
@@ -155,7 +174,7 @@ private fun fitSize(w: Dp, h: Dp, chars: Float, lines: Int = 1): TextUnit {
 }
 
 @Composable
-private fun DigitalClock(now: LocalDateTime, s: Settings, main: Color, accent: Color, weight: FontWeight) {
+fun DigitalClock(now: LocalDateTime, s: Settings, main: Color, accent: Color, weight: FontWeight) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val h = hourText(now, s)
         val m = "%02d".format(now.minute)
@@ -187,7 +206,7 @@ private fun StackClock(now: LocalDateTime, s: Settings, main: Color, accent: Col
 }
 
 @Composable
-private fun AnalogClock(now: LocalDateTime, s: Settings, main: Color, accent: Color) {
+fun AnalogClock(now: LocalDateTime, s: Settings, main: Color, accent: Color) {
     Canvas(Modifier.fillMaxSize().padding(8.dp)) {
         val r = min(size.width, size.height) / 2f
         val c = center
@@ -300,7 +319,10 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Potiahni do strany pre iný štýl · ${ClockStyle.entries[s.style].label}", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+        Text(
+            "Potiahni do strany: " + if (s.page == 0) "widgety (hore/dole mení widget)" else ClockStyle.entries[s.page - 1].label,
+            color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Accents.forEachIndexed { i, c ->
                 Box(
@@ -317,6 +339,7 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit) {
             Pill(if (s.use24h) "24 h" else "12 h", true) { onChange(s.copy(use24h = !s.use24h)) }
             Pill("Sekundy", s.seconds) { onChange(s.copy(seconds = !s.seconds)) }
         }
+        if (!LocalInDream.current) AutoStartPill(s, onChange)
     }
 }
 
@@ -332,4 +355,28 @@ private fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )
+}
+
+val LocalNow = compositionLocalOf { LocalDateTime.now() }
+
+@Composable
+private fun AutoStartPill(s: Settings, onChange: (Settings) -> Unit) {
+    val ctx = LocalContext.current
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    Pill(if (s.autoStart) "Auto štart pri nabíjaní na šírku: zapnutý" else "Auto štart pri nabíjaní na šírku", s.autoStart) {
+        val next = s.copy(autoStart = !s.autoStart)
+        onChange(next)
+        if (next.autoStart) {
+            if (android.os.Build.VERSION.SDK_INT >= 33) notif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            if (!android.provider.Settings.canDrawOverlays(ctx)) {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+        }
+        AutoStartService.sync(ctx)
+    }
 }

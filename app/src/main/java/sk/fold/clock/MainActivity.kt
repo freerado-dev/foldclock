@@ -1,5 +1,9 @@
 package sk.fold.clock
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,8 +19,29 @@ import androidx.window.layout.WindowLayoutInfo
 import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
+    companion object { const val EXTRA_AUTO = "auto" }
+
+    private var autoLaunched = false
+    private val unplug = object : BroadcastReceiver() {
+        // spustené automaticky pri nabíjaní: po odpojení sa samo zavrie
+        override fun onReceive(c: Context, i: Intent) { if (autoLaunched) finish() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        autoLaunched = intent.getBooleanExtra(EXTRA_AUTO, false)
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(unplug) }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        autoLaunched = intent.getBooleanExtra(EXTRA_AUTO, false)
+        registerReceiver(unplug, IntentFilter(Intent.ACTION_POWER_DISCONNECTED))
+        AutoStartService.sync(this)
         setShowWhenLocked(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -29,6 +54,7 @@ class MainActivity : ComponentActivity() {
             val p by posture.collectAsState(initial = Posture())
             ClockApp(
                 posture = p,
+                inDream = false,
                 setBrightness = { b ->
                     window.attributes = window.attributes.apply { screenBrightness = b }
                 },

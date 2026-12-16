@@ -14,26 +14,31 @@ val Accents = listOf(
     Color(0xFFFFFFFF), // biela
 )
 
+/** page 0 = widgety vedľa seba, 1.. = celoobrazovkové hodiny (ClockStyle) */
 data class Settings(
-    val style: Int = 0,
+    val page: Int = 0,
     val accent: Int = 0,
     val use24h: Boolean = true,
     val seconds: Boolean = false,
     val night: NightMode = NightMode.Auto,
+    val autoStart: Boolean = false,
 ) {
-    fun save(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE).edit()
-        .putInt("style", style).putInt("accent", accent).putBoolean("24h", use24h)
-        .putBoolean("sec", seconds).putString("night", night.name).apply()
+    fun save(ctx: Context) = prefs(ctx).edit()
+        .putInt("page", page).putInt("accent", accent).putBoolean("24h", use24h)
+        .putBoolean("sec", seconds).putString("night", night.name).putBoolean("auto", autoStart).apply()
 
     companion object {
+        const val PAGES = 1 + 4
+        fun prefs(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
         fun load(ctx: Context): Settings {
-            val p = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
+            val p = prefs(ctx)
             return Settings(
-                style = p.getInt("style", 0).coerceIn(0, ClockStyle.entries.size - 1),
+                page = p.getInt("page", 0).coerceIn(0, PAGES - 1),
                 accent = p.getInt("accent", 0).coerceIn(0, Accents.size - 1),
                 use24h = p.getBoolean("24h", true),
                 seconds = p.getBoolean("sec", false),
                 night = runCatching { NightMode.valueOf(p.getString("night", "Auto")!!) }.getOrDefault(NightMode.Auto),
+                autoStart = p.getBoolean("auto", false),
             )
         }
     }
