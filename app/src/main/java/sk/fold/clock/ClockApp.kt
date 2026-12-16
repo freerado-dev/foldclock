@@ -28,6 +28,9 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +65,7 @@ import kotlin.math.min
 import kotlin.random.Random
 
 private val NightRed = Color(0xFFB3261E)
+private val NightBright = Color(0xFFFF6B5E)
 private val Sk = Locale("sk", "SK")
 
 data class Palette(val main: Color, val dim: Color, val accent: Color, val night: Boolean)
@@ -85,12 +89,17 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             delay(1000L - System.currentTimeMillis() % 1000L)
         }
     }
-    val night = when (settings.night) {
+    // počas posúvania jasu sa nočný režim na chvíľu ukáže ako náhľad
+    var nightPreview by remember { mutableStateOf(false) }
+    LaunchedEffect(nightPreview, settings.nightLevel) { if (nightPreview) { delay(4000); nightPreview = false } }
+    val night = nightPreview || when (settings.night) {
         NightMode.On -> true
         NightMode.Off -> false
         NightMode.Auto -> now.hour >= 22 || now.hour < 6
     }
-    LaunchedEffect(night) { setBrightness(if (night) 0.01f else -1f) }
+    val lvl = settings.nightLevel
+    LaunchedEffect(night, lvl) { setBrightness(if (night) 0.01f + lvl * lvl * 0.6f else -1f) }
+    val nightMain = lerp(NightRed, NightBright, lvl)
 
     val pager = rememberPagerState(initialPage = settings.page.coerceIn(0, themes.size - 1)) { themes.size }
     LaunchedEffect(pager.settledPage) {
@@ -98,9 +107,9 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     }
     val theme = themes.getOrElse(pager.currentPage) { themes.first() }
 
-    val accent by animateColorAsState(if (night) NightRed else Accents[theme.accent.coerceIn(0, Accents.size - 1)], tween(600), label = "a")
-    val main by animateColorAsState(if (night) NightRed.copy(alpha = 0.8f) else Color.White, tween(800), label = "m")
-    val dim = main.copy(alpha = if (night) 0.5f else 0.55f)
+    val accent by animateColorAsState(if (night) nightMain else Accents[theme.accent.coerceIn(0, Accents.size - 1)], tween(600), label = "a")
+    val main by animateColorAsState(if (night) nightMain.copy(alpha = 0.75f + 0.25f * lvl) else Color.White, tween(800), label = "m")
+    val dim = main.copy(alpha = if (night) 0.6f + 0.2f * lvl else 0.55f)
 
     // ochrana pred vypálením: každú minútu jemný posun
     val density = LocalDensity.current
@@ -167,7 +176,7 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
         if (settings.battery) ChargingBadge(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 20.dp))
         AnimatedVisibility(showMenu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             SettingsBar(
-                settings, ::update, theme.name,
+                settings, { if (it.nightLevel != settings.nightLevel) nightPreview = true; update(it) }, theme.name,
                 onEdit = { showMenu = false; editing = true },
                 onAll = { showMenu = false; showAll = true },
             )
@@ -413,6 +422,15 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, themeName: St
         if (!LocalInDream.current) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Upraviť tému", true, onEdit)
             Pill("Všetky témy", true, onAll)
+        }
+        if (s.night != NightMode.Off) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(max = 420.dp)) {
+            Text("Jas v noci", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            Spacer(Modifier.width(12.dp))
+            Slider(
+                value = s.nightLevel, onValueChange = { onChange(s.copy(nightLevel = it)) },
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(thumbColor = NightBright, activeTrackColor = NightBright, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Nočný: ${s.night.label}", s.night != NightMode.Off) {

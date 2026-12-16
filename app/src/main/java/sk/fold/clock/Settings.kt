@@ -24,11 +24,14 @@ data class Settings(
     val autoStart: Boolean = false,
     val battery: Boolean = true,
     val flip: Boolean = false,
+    /** jas nočného režimu 0..1 */
+    val nightLevel: Float = 0.4f,
 ) {
     fun save(ctx: Context) = prefs(ctx).edit()
         .putInt("page", page).putInt("accent", accent).putBoolean("24h", use24h)
         .putBoolean("sec", seconds).putString("night", night.name).putBoolean("auto", autoStart)
-        .putBoolean("batt", battery).putBoolean("flip", flip).apply()
+        .putBoolean("batt", battery).putBoolean("flip", flip)
+        .putFloat("nlevel", nightLevel).apply()
 
     companion object {
         fun prefs(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
@@ -43,6 +46,7 @@ data class Settings(
                 autoStart = p.getBoolean("auto", false),
                 battery = p.getBoolean("batt", true),
                 flip = p.getBoolean("flip", false),
+                nightLevel = p.getFloat("nlevel", 0.4f).coerceIn(0f, 1f),
             )
         }
     }
