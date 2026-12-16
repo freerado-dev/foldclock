@@ -31,12 +31,11 @@ data class Settings(
         .putBoolean("batt", battery).putBoolean("flip", flip).apply()
 
     companion object {
-        val PAGES get() = 1 + ClockStyle.entries.size
         fun prefs(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
         fun load(ctx: Context): Settings {
             val p = prefs(ctx)
             return Settings(
-                page = p.getInt("page", 0).coerceIn(0, PAGES - 1),
+                page = p.getInt("page", 0).coerceAtLeast(0),
                 accent = p.getInt("accent", 0).coerceIn(0, Accents.size - 1),
                 use24h = p.getBoolean("24h", true),
                 seconds = p.getBoolean("sec", false),

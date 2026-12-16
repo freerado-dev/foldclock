@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.combinedClickable
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -67,11 +69,15 @@ val LocalPalette = staticCompositionLocalOf { Palette(Color.White, Color.Gray, C
 val LocalInDream = staticCompositionLocalOf { false }
 val LocalSettings = staticCompositionLocalOf { Settings() }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(Settings.load(ctx)) }
     fun update(s: Settings) { settings = s; s.save(ctx) }
+    var themes by remember { mutableStateOf(ThemeStore.load(ctx)) }
+    fun setThemes(l: List<Theme>) { themes = l; ThemeStore.save(ctx, l) }
 
     val now by produceState(LocalDateTime.now()) {
         while (true) {
@@ -86,7 +92,13 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     }
     LaunchedEffect(night) { setBrightness(if (night) 0.01f else -1f) }
 
-    val accent by animateColorAsState(if (night) NightRed else Accents[settings.accent], tween(800), label = "a")
+    val pager = rememberPagerState(initialPage = settings.page.coerceIn(0, themes.size - 1)) { themes.size }
+    LaunchedEffect(pager.settledPage) {
+        if (pager.settledPage != settings.page) update(settings.copy(page = pager.settledPage))
+    }
+    val theme = themes.getOrElse(pager.currentPage) { themes.first() }
+
+    val accent by animateColorAsState(if (night) NightRed else Accents[theme.accent.coerceIn(0, Accents.size - 1)], tween(600), label = "a")
     val main by animateColorAsState(if (night) NightRed.copy(alpha = 0.8f) else Color.White, tween(800), label = "m")
     val dim = main.copy(alpha = if (night) 0.5f else 0.55f)
 
@@ -97,18 +109,16 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     }
 
     var showMenu by remember { mutableStateOf(false) }
-    var showLooks by remember { mutableStateOf(false) }
-    var gen by remember { mutableIntStateOf(0) }
-    key(gen) {
+    var editing by remember { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
     LaunchedEffect(showMenu, settings) { if (showMenu) { delay(8000); showMenu = false } }
 
-    val pager = rememberPagerState(initialPage = settings.page) { Settings.PAGES }
-    LaunchedEffect(pager.settledPage) {
-        if (pager.settledPage != settings.page) update(settings.copy(page = pager.settledPage))
-    }
-    val onWidgets = pager.currentPage == 0
-
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val onPanels = theme.clock == null
+
+    fun updateTheme(i: Int, t: Theme) {
+        if (i in themes.indices) setThemes(themes.toMutableList().also { it[i] = t })
+    }
 
     CompositionLocalProvider(
         LocalPalette provides Palette(main, dim, accent, night),
@@ -121,23 +131,30 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             .fillMaxSize()
             .background(Color.Black)
             .graphicsLayer { rotationZ = if (settings.flip) 180f else 0f }
-            .clickable(remember { MutableInteractionSource() }, null) { showMenu = !showMenu },
+            .combinedClickable(
+                remember { MutableInteractionSource() }, null,
+                onLongClick = { if (!inDream) { showMenu = false; editing = true } },
+            ) { showMenu = !showMenu },
     ) {
+        val themePager = @Composable { m: Modifier ->
+            HorizontalPager(pager, m, key = { it }) { page ->
+                val t = themes.getOrNull(page) ?: return@HorizontalPager
+                ThemePage(t, now, settings) { updateTheme(page, it) }
+            }
+        }
         Box(Modifier.fillMaxSize().offset { shift }.padding(horizontal = 24.dp, vertical = 16.dp)) {
             if (posture.tabletop) {
-                // pootvorený Fold ako stojan: hodiny hore, info dole
+                // pootvorený Fold ako stojan: téma hore, info dole
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(posture.hingeFraction).fillMaxWidth()) {
-                        ClockPager(pager, now, settings, main, accent, Modifier.fillMaxSize())
-                    }
+                    Box(Modifier.weight(posture.hingeFraction).fillMaxWidth()) { themePager(Modifier.fillMaxSize()) }
                     Box(Modifier.weight(1f - posture.hingeFraction).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         InfoPanel(now, main, dim, accent, big = true)
                     }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ClockPager(pager, now, settings, main, accent, Modifier.weight(1f).fillMaxWidth())
-                    AnimatedVisibility(!onWidgets) {
+                    themePager(Modifier.weight(1f).fillMaxWidth())
+                    AnimatedVisibility(!onPanels) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             InfoPanel(now, main, dim, accent, big = !landscape)
                             Spacer(Modifier.height(8.dp))
@@ -146,22 +163,62 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
                 }
             }
         }
-        PageDots(pager.currentPage, Settings.PAGES, dim, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), visible = showMenu)
+        PageDots(pager.currentPage, themes.size, dim, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), visible = showMenu)
         if (settings.battery) ChargingBadge(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 20.dp))
         AnimatedVisibility(showMenu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            SettingsBar(settings, ::update, onLooks = { showMenu = false; showLooks = true })
+            SettingsBar(
+                settings, ::update, theme.name,
+                onEdit = { showMenu = false; editing = true },
+                onAll = { showMenu = false; showAll = true },
+            )
         }
-        if (showLooks) LooksGallery(
-            onPick = { look ->
-                look.apply(ctx)
-                update(Settings.load(ctx))
-                showLooks = false
-                gen++
+        if (editing) {
+            val i = pager.currentPage.coerceIn(0, themes.size - 1)
+            ThemeEditor(
+                theme = themes[i],
+                canDelete = themes.size > 1,
+                onChange = { updateTheme(i, it) },
+                onNew = {
+                    val l = themes.toMutableList().also { it.add(i + 1, ThemeStore.newTheme(themes)) }
+                    setThemes(l); scope.launch { pager.scrollToPage(i + 1) }
+                },
+                onDuplicate = {
+                    val l = themes.toMutableList().also { it.add(i + 1, themes[i].copy(name = themes[i].name + " 2")) }
+                    setThemes(l); scope.launch { pager.scrollToPage(i + 1) }
+                },
+                onDelete = {
+                    val l = themes.toMutableList().also { it.removeAt(i) }
+                    setThemes(l); scope.launch { pager.scrollToPage((i - 1).coerceAtLeast(0)) }
+                },
+                onClose = { editing = false },
+            )
+        }
+        if (showAll) ThemesGallery(
+            themes = themes,
+            current = pager.currentPage,
+            onPick = { i -> showAll = false; scope.launch { pager.scrollToPage(i) } },
+            onNew = {
+                val l = themes + ThemeStore.newTheme(themes)
+                setThemes(l); showAll = false
+                scope.launch { pager.scrollToPage(l.size - 1); editing = true }
             },
-            onClose = { showLooks = false },
+            onClose = { showAll = false },
         )
     }
     }
+}
+
+/** Jedna téma: buď dva nezávislé panely, alebo celoobrazovkové hodiny. */
+@Composable
+fun ThemePage(t: Theme, now: LocalDateTime, s: Settings, onChange: (Theme) -> Unit) {
+    val pal = LocalPalette.current
+    // vlastná farba témy (v nočnom režime ostáva červená)
+    val themed = if (pal.night) pal else pal.copy(accent = Accents[t.accent.coerceIn(0, Accents.size - 1)])
+    CompositionLocalProvider(LocalPalette provides themed) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (t.clock != null) FullClock(t.clock, now, s, themed.main, themed.accent)
+            else WidgetsPage(t.left, t.right, onLeft = { onChange(t.copy(left = it)) }, onRight = { onChange(t.copy(right = it)) })
+        }
     }
 }
 
@@ -173,18 +230,6 @@ private fun ChargingBadge(modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.BatteryChargingFull, null, tint = pal.accent, modifier = Modifier.size(18.dp))
         Text("${b.first} %", color = pal.dim, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun ClockPager(
-    pager: androidx.compose.foundation.pager.PagerState,
-    now: LocalDateTime, s: Settings, main: Color, accent: Color, modifier: Modifier,
-) {
-    HorizontalPager(pager, modifier) { page ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (page == 0) WidgetsPage() else FullClock(ClockStyle.entries[page - 1], now, s, main, accent)
-        }
     }
 }
 
@@ -350,7 +395,7 @@ private fun PageDots(current: Int, count: Int, color: Color, modifier: Modifier,
 }
 
 @Composable
-private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, onLooks: () -> Unit) {
+private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, themeName: String, onEdit: () -> Unit, onAll: () -> Unit) {
     Column(
         Modifier
             .padding(16.dp)
@@ -362,17 +407,12 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, onLooks: () -
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Potiahni do strany: " + if (s.page == 0) "widgety (hore/dole mení widget)" else ClockStyle.entries[s.page - 1].label,
-            color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp,
+            "Téma: $themeName · do strán = iná téma · hore/dole v paneli = iný widget · podrž = upraviť",
+            color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, textAlign = TextAlign.Center,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Accents.forEachIndexed { i, c ->
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(c)
-                        .then(if (i == s.accent) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
-                        .clickable { onChange(s.copy(accent = i)) }
-                )
-            }
+        if (!LocalInDream.current) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Upraviť tému", true, onEdit)
+            Pill("Všetky témy", true, onAll)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Nočný: ${s.night.label}", s.night != NightMode.Off) {
@@ -382,7 +422,6 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, onLooks: () -
             Pill("Sekundy", s.seconds) { onChange(s.copy(seconds = !s.seconds)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Vzhľady", true, onLooks)
             Pill("Otočiť 180°", s.flip) { onChange(s.copy(flip = !s.flip)) }
             Pill("Batéria pri nabíjaní", s.battery) { onChange(s.copy(battery = !s.battery)) }
         }
@@ -391,7 +430,7 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, onLooks: () -
 }
 
 @Composable
-private fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
+fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
     Text(
         text,
         color = if (on) Color.Black else Color.White,

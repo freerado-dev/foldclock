@@ -51,26 +51,25 @@ enum class Widget(val label: String) {
     Events("Udalosti"), Media("Hudba"), Photos("Fotky"), Day("Deň"), Battery("Batéria"),
 }
 
-/** Dva widgety vedľa seba (na výšku pod sebou), každý sa prepína potiahnutím hore/dole. */
+/** Dva nezávislé panely vedľa seba (na výšku pod sebou), každý sa prepína potiahnutím hore/dole. */
 @Composable
-fun WidgetsPage() {
+fun WidgetsPage(left: Widget, right: Widget, onLeft: (Widget) -> Unit, onRight: (Widget) -> Unit) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (landscape) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        WidgetStack("left", Widget.Clock.ordinal, Modifier.weight(1f).fillMaxHeight())
-        WidgetStack("right", Widget.Weather.ordinal, Modifier.weight(1f).fillMaxHeight())
+        WidgetStack(left, onLeft, Modifier.weight(1f).fillMaxHeight())
+        WidgetStack(right, onRight, Modifier.weight(1f).fillMaxHeight())
     } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        WidgetStack("left", Widget.Clock.ordinal, Modifier.weight(1f).fillMaxWidth())
-        WidgetStack("right", Widget.Weather.ordinal, Modifier.weight(1f).fillMaxWidth())
+        WidgetStack(left, onLeft, Modifier.weight(1f).fillMaxWidth())
+        WidgetStack(right, onRight, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
 @Composable
-private fun WidgetStack(id: String, default: Int, modifier: Modifier) {
-    val ctx = LocalContext.current
-    val prefs = remember { Settings.prefs(ctx) }
+private fun WidgetStack(current: Widget, onChange: (Widget) -> Unit, modifier: Modifier) {
     val count = Widget.entries.size
-    val state = rememberPagerState(initialPage = prefs.getInt("stack_$id", default).coerceIn(0, count - 1)) { count }
-    LaunchedEffect(state.settledPage) { prefs.edit().putInt("stack_$id", state.settledPage).apply() }
+    val state = rememberPagerState(initialPage = current.ordinal) { count }
+    LaunchedEffect(state.settledPage) { if (state.settledPage != current.ordinal) onChange(Widget.entries[state.settledPage]) }
+    LaunchedEffect(current) { if (state.settledPage != current.ordinal) state.scrollToPage(current.ordinal) }
     var showDots by remember { mutableStateOf(false) }
     LaunchedEffect(state.isScrollInProgress) {
         if (state.isScrollInProgress) showDots = true else { delay(1500); showDots = false }
