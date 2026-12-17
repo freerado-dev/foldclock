@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.map
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_AUTO = "auto"
+        const val EXTRA_HINGE = "hinge"
         @Volatile var visible = false
     }
 
@@ -33,19 +37,50 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(c: Context, i: Intent) { if (autoLaunched) finish() }
     }
 
+    // spustené pootvorením: zavrie sa po úplnom otvorení, zatvorení alebo otočení na výšku
+    private var hingeLaunched = false
+    private var launchedAt = 0L
+    private var wasLandscape = false
+    private val hinge by lazy { HingeWatcher(this) { onHinge() } }
+
+    private fun graceOver() = android.os.SystemClock.elapsedRealtime() - launchedAt > 2000
+
+    private fun setLaunch(i: Intent) {
+        autoLaunched = i.getBooleanExtra(EXTRA_AUTO, false)
+        hingeLaunched = i.getBooleanExtra(EXTRA_HINGE, false)
+        launchedAt = android.os.SystemClock.elapsedRealtime()
+        wasLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (hingeLaunched) hinge.start() else hinge.stop()
+    }
+
+    private fun onHinge() {
+        if (!hingeLaunched || !graceOver()) return
+        val a = hinge.angle
+        if (a in 0f..1f || a >= 179f) finish() // zatvorený alebo úplne otvorený
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (hingeLaunched && graceOver() && wasLandscape && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) finish()
+        if (landscape) wasLandscape = true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        autoLaunched = intent.getBooleanExtra(EXTRA_AUTO, false)
+        setIntent(intent)
+        setLaunch(intent)
     }
 
     override fun onDestroy() {
+        hinge.stop()
         runCatching { unregisterReceiver(unplug) }
         super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        autoLaunched = intent.getBooleanExtra(EXTRA_AUTO, false)
+        setLaunch(intent)
         registerReceiver(unplug, IntentFilter(Intent.ACTION_POWER_DISCONNECTED))
         AutoStartService.sync(this)
         setShowWhenLocked(true)
@@ -55,7 +90,14 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        val posture = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this).map { it.toPosture() }
+        val layout = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
+        lifecycleScope.launch {
+            layout.collect { info ->
+                val f = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+                if (hingeLaunched && graceOver() && f?.state == FoldingFeature.State.FLAT) finish()
+            }
+        }
+        val posture = layout.map { it.toPosture() }
         setContent {
             val p by posture.collectAsState(initial = Posture())
             ClockApp(
