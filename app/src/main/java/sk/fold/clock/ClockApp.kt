@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
@@ -248,14 +249,31 @@ fun ThemePage(t: Theme, now: LocalDateTime, s: Settings, onChange: (Theme) -> Un
     }
 }
 
+/** Batéria vedľa ikonky nastavení: vždy ikonka s výplňou a percentá, pri nabíjaní blesk. */
 @Composable
 private fun ChargingBadge(modifier: Modifier) {
-    val b = rememberBattery()
-    if (!b.second) return
+    val (level, charging) = rememberBattery()
     val pal = LocalPalette.current
+    val low = level <= 15 && !charging
+    val fill = if (low) Color(0xFFFF5A4E) else pal.accent
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.BatteryChargingFull, null, tint = pal.accent, modifier = Modifier.size(18.dp))
-        Text("${b.first} %", color = pal.dim, fontSize = 14.sp)
+        Text("$level %", color = if (low) fill else pal.dim, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(6.dp))
+        Canvas(Modifier.size(width = 26.dp, height = 13.dp)) {
+            val stroke = 1.6.dp.toPx()
+            val nub = 2.5.dp.toPx()
+            val bodyW = size.width - nub
+            val r = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+            drawRoundRect(pal.dim, size = androidx.compose.ui.geometry.Size(bodyW, size.height), cornerRadius = r,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawRoundRect(pal.dim, topLeft = Offset(bodyW + 0.5f, size.height * 0.3f),
+                size = androidx.compose.ui.geometry.Size(nub - 0.5f, size.height * 0.4f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+            val inset = stroke * 1.6f
+            val w = (bodyW - inset * 2) * level.coerceIn(0, 100) / 100f
+            drawRoundRect(fill, topLeft = Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(w, size.height - inset * 2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
+        }
+        if (charging) Icon(Icons.Rounded.Bolt, null, tint = pal.accent, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -458,7 +476,7 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, themeName: St
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Otočiť 180°", s.flip) { onChange(s.copy(flip = !s.flip)) }
-            Pill("Batéria pri nabíjaní", s.battery) { onChange(s.copy(battery = !s.battery)) }
+            Pill("Batéria", s.battery) { onChange(s.copy(battery = !s.battery)) }
         }
         if (!LocalInDream.current) AutoStartPill(s, onChange)
     }
