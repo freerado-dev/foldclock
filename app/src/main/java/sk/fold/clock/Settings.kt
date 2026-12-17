@@ -30,13 +30,16 @@ data class Settings(
     val autoHinge: Boolean = false,
     val hingeMin: Float = 30f,
     val hingeMax: Float = 45f,
+    /** pri pootvorení spúšťať len z plochy (launcher) alebo zo zamknutej obrazovky */
+    val onlyHome: Boolean = true,
 ) {
     fun save(ctx: Context) = prefs(ctx).edit()
         .putInt("page", page).putInt("accent", accent).putBoolean("24h", use24h)
         .putBoolean("sec", seconds).putString("night", night.name).putBoolean("auto", autoStart)
         .putBoolean("batt", battery).putBoolean("flip", flip)
         .putFloat("nlevel", nightLevel).putBoolean("ahinge", autoHinge)
-        .putFloat("hmin", hingeMin).putFloat("hmax", hingeMax).apply()
+        .putFloat("hmin", hingeMin).putFloat("hmax", hingeMax)
+        .putBoolean("onlyhome", onlyHome).apply()
 
     companion object {
         fun prefs(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
@@ -55,6 +58,7 @@ data class Settings(
                 autoHinge = p.getBoolean("ahinge", false),
                 hingeMin = p.getFloat("hmin", 30f),
                 hingeMax = p.getFloat("hmax", 45f),
+                onlyHome = p.getBoolean("onlyhome", true),
             )
         }
     }

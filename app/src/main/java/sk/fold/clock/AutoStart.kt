@@ -31,6 +31,7 @@ import kotlin.math.sqrt
 class AutoStartService : Service(), SensorEventListener {
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val wake by lazy { power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "foldclock:hinge").apply { setReferenceCounted(false) } }
     private var settings = Settings()
 
     // nabíjanie
@@ -79,6 +80,8 @@ class AutoStartService : Service(), SensorEventListener {
         })
         charging = isCharging(this)
         hinge.start()
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            .registerDisplayListener(displayListener, android.os.Handler(mainLooper))
         updateAcc()
     }
 
@@ -89,7 +92,20 @@ class AutoStartService : Service(), SensorEventListener {
         return START_STICKY
     }
 
-    private fun hingeInRange() = hinge.inRange(settings.hingeMin, settings.hingeMax)
+    /**
+     * V rozsahu: presný/hrubý senzor pántu, alebo — keď hrubý senzor ešte hlási 0° —
+     * už svieti veľký vnútorný displej, teda je Fold mierne pootvorený (cca od 20–30°).
+     */
+    private fun hingeInRange(): Boolean {
+        if (hinge.inRange(settings.hingeMin, settings.hingeMax)) return true
+        return hinge.coarse && hinge.angle in 0f..1f && Device.innerDisplayOn(this)
+    }
+
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { onHinge() }
+    }
 
     private fun onHinge() {
         HingeState.angle = hinge.angle
@@ -104,8 +120,14 @@ class AutoStartService : Service(), SensorEventListener {
         if (want == accOn) return
         accOn = want
         val acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        if (want) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI)
-        else sensors.unregisterListener(this, acc)
+        if (want) {
+            // krátky wakelock, aby senzory bežali aj pri zhasnutej obrazovke
+            runCatching { wake.acquire(15_000) }
+            sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI)
+        } else {
+            sensors.unregisterListener(this, acc)
+            runCatching { if (wake.isHeld) wake.release() }
+        }
         landscapeSince = 0L; hingeSince = 0L
     }
 
@@ -139,13 +161,33 @@ class AutoStartService : Service(), SensorEventListener {
 
     private fun launch(fromCharger: Boolean) {
         if (MainActivity.visible) return
-        if (!fromCharger && !power.isInteractive) return // v noci pri zhasnutom displeji nebudí
-        runCatching {
-            startActivity(Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(MainActivity.EXTRA_AUTO, fromCharger)
-                .putExtra(MainActivity.EXTRA_HINGE, !fromCharger))
+        val locked = Device.locked(this)
+        // pri pootvorení len z plochy (launcher) alebo zo zamknutej obrazovky, nie cez inú appku
+        if (!fromCharger && settings.onlyHome && !locked && !Device.homeInFront(this)) return
+        val i = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(MainActivity.EXTRA_AUTO, fromCharger)
+            .putExtra(MainActivity.EXTRA_HINGE, !fromCharger)
+        if (locked) {
+            // zamknutý / zhasnutý displej: spustenie cez celoobrazovkové upozornenie (ako budík)
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("launch", "Spustenie hodín", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null); enableVibration(false)
+            })
+            val pi = PendingIntent.getActivity(this, 2, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = Notification.Builder(this, "launch")
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("Fold Clock")
+                .setContentText("Stolové hodiny")
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setFullScreenIntent(pi, true)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setTimeoutAfter(10_000)
+                .build()
+            runCatching { nm.notify(LAUNCH_NOTIF, n) }
         }
+        runCatching { startActivity(i) }
     }
 
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
@@ -154,10 +196,13 @@ class AutoStartService : Service(), SensorEventListener {
         runCatching { unregisterReceiver(powerRx) }
         sensors.unregisterListener(this)
         hinge.stop()
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displayListener) }
+        runCatching { if (wake.isHeld) wake.release() }
         super.onDestroy()
     }
 
     companion object {
+        const val LAUNCH_NOTIF = 2
         fun isCharging(ctx: Context): Boolean {
             val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
             return i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0

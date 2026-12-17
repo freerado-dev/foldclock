@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private fun graceOver() = android.os.SystemClock.elapsedRealtime() - launchedAt > 2000
 
     private fun setLaunch(i: Intent) {
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(AutoStartService.LAUNCH_NOTIF)
         autoLaunched = i.getBooleanExtra(EXTRA_AUTO, false)
         hingeLaunched = i.getBooleanExtra(EXTRA_HINGE, false)
         launchedAt = android.os.SystemClock.elapsedRealtime()
@@ -56,7 +57,8 @@ class MainActivity : ComponentActivity() {
     private fun onHinge() {
         if (!hingeLaunched || !graceOver()) return
         val a = hinge.angle
-        if (a in 0f..1f || a >= 179f) finish() // zatvorený alebo úplne otvorený
+        // zatvorený (0° a vnútorný displej zhasol) alebo úplne otvorený
+        if ((a in 0f..1f && !Device.innerDisplayOn(this)) || a >= 179f) finish()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

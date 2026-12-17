@@ -510,7 +510,10 @@ private fun AutoStartPill(s: Settings, onChange: (Settings) -> Unit) {
             AutoStartService.sync(ctx)
         }
     }
-    if (s.autoHinge) HingeRange(s, onChange)
+    if (s.autoHinge) {
+        HingeRange(s, onChange)
+        LaunchExtras(s, onChange)
+    }
 }
 
 /** Rozsah uhla pántu + živý aktuálny uhol, aby sa dal nastaviť presne. */
@@ -551,6 +554,29 @@ private fun HingeRange(s: Settings, onChange: (Settings) -> Unit) {
                     color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, textAlign = TextAlign.Center,
                 )
             }
+        }
+    }
+}
+
+/** Len z plochy + povolenia pre spúšťanie zo zamknutej obrazovky. */
+@Composable
+private fun LaunchExtras(s: Settings, onChange: (Settings) -> Unit) {
+    val ctx = LocalContext.current
+    val now = LocalNow.current
+    val usage = remember(now.second / 2) { Device.usageAccess(ctx) }
+    val fullScreen = remember(now.second / 2) { Device.fullScreenAllowed(ctx) }
+    fun open(action: String, withPkg: Boolean) = runCatching {
+        val i = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (withPkg) i.data = android.net.Uri.parse("package:" + ctx.packageName)
+        ctx.startActivity(i)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Len z plochy", s.onlyHome) { onChange(s.copy(onlyHome = !s.onlyHome)) }
+        if (s.onlyHome && !usage) Pill("Povoliť: rozpoznať plochu", false) {
+            open(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS, false)
+        }
+        if (!fullScreen) Pill("Povoliť: na zamknutej obrazovke", false) {
+            open("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", true)
         }
     }
 }
