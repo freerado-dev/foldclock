@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
@@ -144,7 +145,7 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             .combinedClickable(
                 remember { MutableInteractionSource() }, null,
                 onLongClick = { if (!inDream) { showMenu = false; editing = true } },
-            ) { showMenu = !showMenu },
+            ) { if (showMenu) showMenu = false },
     ) {
         val themePager = @Composable { m: Modifier ->
             HorizontalPager(pager, m, key = { it }) { page ->
@@ -174,7 +175,22 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             }
         }
         PageDots(pager.currentPage, themes.size, dim, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), visible = showMenu)
-        if (settings.battery) ChargingBadge(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 20.dp))
+        Row(
+            Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (settings.battery) ChargingBadge(Modifier.padding(end = 6.dp))
+            // nastavenia: ikonka v štýle a farbe hodín
+            Icon(
+                Icons.Rounded.Settings, "Nastavenia",
+                tint = if (showMenu) accent else accent.copy(alpha = if (night) 0.6f else 0.75f),
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable { showMenu = !showMenu }
+                    .padding(10.dp),
+            )
+        }
         AnimatedVisibility(showMenu, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             SettingsBar(
                 settings, { if (it.nightLevel != settings.nightLevel) nightPreview = true; update(it) }, theme.name,
