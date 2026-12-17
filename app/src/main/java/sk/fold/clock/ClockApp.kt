@@ -510,12 +510,15 @@ private fun HingeRange(s: Settings, onChange: (Settings) -> Unit) {
     var range by remember(s.hingeMin, s.hingeMax) { mutableStateOf(s.hingeMin..s.hingeMax) }
     Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            "Uhol otvorenia: ${range.start.toInt()}–${range.endInclusive.toInt()}°  ·  teraz: " +
-                (if (angle >= 0) "${angle.toInt()}°" else "senzor nenájdený") +
-                (if (angle >= 0 && watcher.coarse) " (hrubý senzor: stačí pootvoriť)" else ""),
+            if (angle >= 0 && watcher.coarse) "Teraz: " + (if (angle in 1f..179f) "pootvorený" else if (angle < 1f) "zatvorený" else "otvorený")
+            else "Uhol otvorenia: ${range.start.toInt()}–${range.endInclusive.toInt()}°  ·  teraz: " +
+                (if (angle >= 0) "${angle.toInt()}°" else "senzor nenájdený"),
             color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
         )
-        RangeSlider(
+        if (watcher.coarse) Text(
+            "Samsung appkám neposkytuje presný uhol, len „pootvorený“. Hodiny sa spustia pri akomkoľvek pootvorení, keď telefón 3 s leží na stole.",
+            color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, textAlign = TextAlign.Center,
+        ) else RangeSlider(
             value = range, valueRange = 5f..120f,
             onValueChange = { range = it },
             onValueChangeFinished = { onChange(s.copy(hingeMin = range.start, hingeMax = range.endInclusive)); AutoStartService.sync(ctx) },
