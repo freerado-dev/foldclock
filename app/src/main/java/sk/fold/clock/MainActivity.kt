@@ -19,7 +19,13 @@ import androidx.window.layout.WindowLayoutInfo
 import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
-    companion object { const val EXTRA_AUTO = "auto" }
+    companion object {
+        const val EXTRA_AUTO = "auto"
+        @Volatile var visible = false
+    }
+
+    override fun onResume() { super.onResume(); visible = true }
+    override fun onPause() { visible = false; super.onPause() }
 
     private var autoLaunched = false
     private val unplug = object : BroadcastReceiver() {

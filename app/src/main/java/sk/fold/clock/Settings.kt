@@ -26,12 +26,17 @@ data class Settings(
     val flip: Boolean = false,
     /** jas nočného režimu 0..1 */
     val nightLevel: Float = 0.4f,
+    /** spustiť pri pootvorení (senzor pántu) */
+    val autoHinge: Boolean = false,
+    val hingeMin: Float = 30f,
+    val hingeMax: Float = 45f,
 ) {
     fun save(ctx: Context) = prefs(ctx).edit()
         .putInt("page", page).putInt("accent", accent).putBoolean("24h", use24h)
         .putBoolean("sec", seconds).putString("night", night.name).putBoolean("auto", autoStart)
         .putBoolean("batt", battery).putBoolean("flip", flip)
-        .putFloat("nlevel", nightLevel).apply()
+        .putFloat("nlevel", nightLevel).putBoolean("ahinge", autoHinge)
+        .putFloat("hmin", hingeMin).putFloat("hmax", hingeMax).apply()
 
     companion object {
         fun prefs(ctx: Context) = ctx.getSharedPreferences("clock", Context.MODE_PRIVATE)
@@ -47,6 +52,9 @@ data class Settings(
                 battery = p.getBoolean("batt", true),
                 flip = p.getBoolean("flip", false),
                 nightLevel = p.getFloat("nlevel", 0.4f).coerceIn(0f, 1f),
+                autoHinge = p.getBoolean("ahinge", false),
+                hingeMin = p.getFloat("hmin", 30f),
+                hingeMax = p.getFloat("hmax", 45f),
             )
         }
     }

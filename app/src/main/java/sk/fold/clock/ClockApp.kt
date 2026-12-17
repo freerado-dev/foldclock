@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.*
@@ -120,7 +121,7 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     var showMenu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
-    LaunchedEffect(showMenu, settings) { if (showMenu) { delay(8000); showMenu = false } }
+    LaunchedEffect(showMenu, settings) { if (showMenu) { delay(if (settings.autoHinge) 20000 else 10000); showMenu = false } }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val onPanels = theme.clock == null
@@ -463,24 +464,67 @@ fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
 
 val LocalNow = compositionLocalOf { LocalDateTime.now() }
 
+private fun askAutoPermissions(ctx: Context, notif: androidx.activity.result.ActivityResultLauncher<String>) {
+    if (android.os.Build.VERSION.SDK_INT >= 33) notif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    if (!android.provider.Settings.canDrawOverlays(ctx)) {
+        runCatching {
+            ctx.startActivity(
+                Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+}
+
 @Composable
 private fun AutoStartPill(s: Settings, onChange: (Settings) -> Unit) {
     val ctx = LocalContext.current
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    Pill(if (s.autoStart) "Auto štart pri nabíjaní na šírku: zapnutý" else "Auto štart pri nabíjaní na šírku", s.autoStart) {
-        val next = s.copy(autoStart = !s.autoStart)
-        onChange(next)
-        if (next.autoStart) {
-            if (android.os.Build.VERSION.SDK_INT >= 33) notif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            if (!android.provider.Settings.canDrawOverlays(ctx)) {
-                runCatching {
-                    ctx.startActivity(
-                        Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
-            }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Auto štart na nabíjačke", s.autoStart) {
+            val next = s.copy(autoStart = !s.autoStart)
+            onChange(next)
+            if (next.autoStart) askAutoPermissions(ctx, notif)
+            AutoStartService.sync(ctx)
         }
-        AutoStartService.sync(ctx)
+        Pill("Auto štart pri pootvorení", s.autoHinge) {
+            val next = s.copy(autoHinge = !s.autoHinge)
+            onChange(next)
+            if (next.autoHinge) askAutoPermissions(ctx, notif)
+            AutoStartService.sync(ctx)
+        }
+    }
+    if (s.autoHinge) HingeRange(s, onChange)
+}
+
+/** Rozsah uhla pántu + živý aktuálny uhol, aby sa dal nastaviť presne. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun HingeRange(s: Settings, onChange: (Settings) -> Unit) {
+    val ctx = LocalContext.current
+    var angle by remember { mutableFloatStateOf(HingeState.angle) }
+    DisposableEffect(Unit) {
+        val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
+        val sensor = if (android.os.Build.VERSION.SDK_INT >= 30) sm?.getDefaultSensor(android.hardware.Sensor.TYPE_HINGE_ANGLE) else null
+        val l = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) { angle = e.values[0] }
+            override fun onAccuracyChanged(p0: android.hardware.Sensor?, p1: Int) {}
+        }
+        if (sensor != null) sm?.registerListener(l, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm?.unregisterListener(l) }
+    }
+    var range by remember(s.hingeMin, s.hingeMax) { mutableStateOf(s.hingeMin..s.hingeMax) }
+    Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            "Uhol otvorenia: ${range.start.toInt()}–${range.endInclusive.toInt()}°  ·  teraz: " +
+                if (angle >= 0) "${angle.toInt()}°" else "senzor nenájdený",
+            color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
+        )
+        RangeSlider(
+            value = range, valueRange = 5f..120f,
+            onValueChange = { range = it },
+            onValueChangeFinished = { onChange(s.copy(hingeMin = range.start, hingeMax = range.endInclusive)); AutoStartService.sync(ctx) },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
+        )
     }
 }
