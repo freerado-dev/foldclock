@@ -502,22 +502,17 @@ private fun AutoStartPill(s: Settings, onChange: (Settings) -> Unit) {
 @Composable
 private fun HingeRange(s: Settings, onChange: (Settings) -> Unit) {
     val ctx = LocalContext.current
-    var angle by remember { mutableFloatStateOf(HingeState.angle) }
-    DisposableEffect(Unit) {
-        val sm = ctx.getSystemService(android.hardware.SensorManager::class.java)
-        val sensor = if (android.os.Build.VERSION.SDK_INT >= 30) sm?.getDefaultSensor(android.hardware.Sensor.TYPE_HINGE_ANGLE) else null
-        val l = object : android.hardware.SensorEventListener {
-            override fun onSensorChanged(e: android.hardware.SensorEvent) { angle = e.values[0] }
-            override fun onAccuracyChanged(p0: android.hardware.Sensor?, p1: Int) {}
-        }
-        if (sensor != null) sm?.registerListener(l, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
-        onDispose { sm?.unregisterListener(l) }
-    }
+    var tick by remember { mutableIntStateOf(0) }
+    val watcher = remember { HingeWatcher(ctx) { tick++ } }
+    DisposableEffect(Unit) { watcher.start(); onDispose { watcher.stop() } }
+    var showDiag by remember { mutableStateOf(false) }
+    val angle = if (tick >= 0) watcher.angle else -1f
     var range by remember(s.hingeMin, s.hingeMax) { mutableStateOf(s.hingeMin..s.hingeMax) }
     Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             "Uhol otvorenia: ${range.start.toInt()}–${range.endInclusive.toInt()}°  ·  teraz: " +
-                if (angle >= 0) "${angle.toInt()}°" else "senzor nenájdený",
+                (if (angle >= 0) "${angle.toInt()}°" else "senzor nenájdený") +
+                (if (angle >= 0 && watcher.coarse) " (hrubý senzor: stačí pootvoriť)" else ""),
             color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
         )
         RangeSlider(
@@ -526,5 +521,17 @@ private fun HingeRange(s: Settings, onChange: (Settings) -> Unit) {
             onValueChangeFinished = { onChange(s.copy(hingeMin = range.start, hingeMax = range.endInclusive)); AutoStartService.sync(ctx) },
             colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
         )
+        Pill(if (showDiag) "Skryť diagnostiku" else "Diagnostika senzorov", false) { showDiag = !showDiag }
+        if (showDiag) {
+            if (watcher.entries.isEmpty()) Text("Žiadny senzor pántu sa nenašiel", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+            watcher.entries.forEach { e ->
+                Text(
+                    "${e.sensor.name} (${e.sensor.stringType}): " +
+                        (if (e.value >= 0) "%.1f°".format(e.value) else "–") +
+                        (if (e.fine) " · presný" else "") + " · videné: " + e.seen.sorted().take(12).joinToString(","),
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }

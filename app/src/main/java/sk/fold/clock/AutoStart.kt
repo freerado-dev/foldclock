@@ -39,7 +39,7 @@ class AutoStartService : Service(), SensorEventListener {
     private var landscapeSince = 0L
 
     // pánt
-    private var hingeAngle = -1f
+    private val hinge by lazy { HingeWatcher(this) { onHinge() } }
     private var hingeArmed = true // po spustení čaká, kým telefón opustí rozsah
     private var hingeSince = 0L
     private var lastG = FloatArray(3)
@@ -78,9 +78,7 @@ class AutoStartService : Service(), SensorEventListener {
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
         })
         charging = isCharging(this)
-        if (Build.VERSION.SDK_INT >= 30) sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let {
-            sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        }
+        hinge.start()
         updateAcc()
     }
 
@@ -91,7 +89,13 @@ class AutoStartService : Service(), SensorEventListener {
         return START_STICKY
     }
 
-    private fun hingeInRange() = hingeAngle >= 0 && hingeAngle in settings.hingeMin..settings.hingeMax
+    private fun hingeInRange() = hinge.inRange(settings.hingeMin, settings.hingeMax)
+
+    private fun onHinge() {
+        HingeState.angle = hinge.angle
+        if (!hingeInRange()) { hingeArmed = true; hingeSince = 0L }
+        updateAcc()
+    }
 
     /** akcelerometer beží len vtedy, keď je naň dôvod (šetrí batériu) */
     private fun updateAcc() {
@@ -107,13 +111,6 @@ class AutoStartService : Service(), SensorEventListener {
 
     override fun onSensorChanged(e: SensorEvent) {
         val now = SystemClock.elapsedRealtime()
-        if (Build.VERSION.SDK_INT >= 30 && e.sensor.type == Sensor.TYPE_HINGE_ANGLE) {
-            hingeAngle = e.values[0]
-            HingeState.angle = hingeAngle
-            if (!hingeInRange()) { hingeArmed = true; hingeSince = 0L }
-            updateAcc()
-            return
-        }
         if (e.sensor.type != Sensor.TYPE_ACCELEROMETER) return
         val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
         // pokoj: zmena gravitácie medzi vzorkami je malá a dĺžka ≈ 9,8 (nikto s ním nehýbe)
@@ -155,6 +152,7 @@ class AutoStartService : Service(), SensorEventListener {
     override fun onDestroy() {
         runCatching { unregisterReceiver(powerRx) }
         sensors.unregisterListener(this)
+        hinge.stop()
         super.onDestroy()
     }
 
