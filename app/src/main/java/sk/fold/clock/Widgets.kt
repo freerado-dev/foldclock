@@ -325,7 +325,11 @@ private fun MediaWidget() {
     val ctx = LocalContext.current
     val pal = LocalPalette.current
     val now = LocalNow.current
-    val access = remember(now.second / 5) { mediaAccess(ctx) }
+    // vlastný pomalý ticker (hodiny tikajú len raz za minútu)
+    var poll by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { while (true) { delay(if (playing) 3000 else 15000); poll++ } }
+    val access = remember(poll) { mediaAccess(ctx) }
     if (!access) {
         if (LocalInDream.current) { Hint(Icons.Rounded.MusicNote, "Povoľ prístup v appke"); return }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -339,7 +343,8 @@ private fun MediaWidget() {
         }
         return
     }
-    val track = remember(now) { currentTrack(ctx) }
+    val track = remember(poll, now) { currentTrack(ctx) }
+    playing = track?.playing == true
     if (track == null) { Hint(Icons.Rounded.MusicNote, "Nič nehrá"); return }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val art = min(maxHeight.value * 0.45f, maxWidth.value * 0.5f)
@@ -356,9 +361,9 @@ private fun MediaWidget() {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 val tc = track.controller.transportControls
-                IconBtn(Icons.Rounded.SkipPrevious, 36) { tc.skipToPrevious() }
-                IconBtn(if (track.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 48) { if (track.playing) tc.pause() else tc.play() }
-                IconBtn(Icons.Rounded.SkipNext, 36) { tc.skipToNext() }
+                IconBtn(Icons.Rounded.SkipPrevious, 36) { tc.skipToPrevious(); poll++ }
+                IconBtn(if (track.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 48) { if (track.playing) tc.pause() else tc.play(); poll++ }
+                IconBtn(Icons.Rounded.SkipNext, 36) { tc.skipToNext(); poll++ }
             }
         }
     }
@@ -384,7 +389,7 @@ private fun PhotosWidget() {
         return
     }
     val now = LocalNow.current
-    val uri = photos[(now.hour * 60 + now.minute) % photos.size]
+    val uri = photos[((now.hour * 60 + now.minute) / 10) % photos.size] // nová fotka každých 10 min
     val bmp by produceState<android.graphics.Bitmap?>(null, uri) { value = Photos.decode(ctx, uri) }
     val b = bmp ?: return
     Image(

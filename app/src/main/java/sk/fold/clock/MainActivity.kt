@@ -28,8 +28,38 @@ class MainActivity : ComponentActivity() {
         @Volatile var visible = false
     }
 
-    override fun onResume() { super.onResume(); visible = true }
-    override fun onPause() { visible = false; super.onPause() }
+    override fun onResume() { super.onResume(); visible = true; wakeRefresh() }
+    override fun onPause() { visible = false; idle.removeCallbacks(goLow); super.onPause() }
+
+    // úspora batérie: keď sa displeja nikto nedotýka, prepne na najnižšiu obnovovaciu frekvenciu
+    private val idle = android.os.Handler(android.os.Looper.getMainLooper())
+    private var low = false
+    private val goLow = Runnable { setRefresh(lowest = true) }
+
+    private fun setRefresh(lowest: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val d = display ?: return
+        val cur = d.mode
+        val modeId = if (lowest) d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .minByOrNull { it.refreshRate }?.modeId ?: 0 else 0
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = modeId
+            preferredRefreshRate = if (lowest) d.supportedModes.minOf { it.refreshRate } else 0f
+        }
+        low = lowest
+    }
+
+    private fun wakeRefresh() {
+        if (low) setRefresh(lowest = false)
+        idle.removeCallbacks(goLow)
+        idle.postDelayed(goLow, 15_000)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) wakeRefresh()
+        return super.dispatchTouchEvent(ev)
+    }
 
     private var autoLaunched = false
     private val unplug = object : BroadcastReceiver() {

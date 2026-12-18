@@ -47,6 +47,7 @@ class AutoStartService : Service(), SensorEventListener {
     private var still = false
 
     private var accOn = false
+    private var inRangeSince = 0L
 
     private val powerRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -115,15 +116,21 @@ class AutoStartService : Service(), SensorEventListener {
 
     /** akcelerometer beží len vtedy, keď je naň dôvod (šetrí batériu) */
     private fun updateAcc() {
-        val want = (settings.autoStart && charging && !launchedThisCharge) ||
-            (settings.autoHinge && hingeArmed && hingeInRange())
+        val now = SystemClock.elapsedRealtime()
+        val hingeWant = settings.autoHinge && hingeArmed && hingeInRange()
+        if (hingeWant && inRangeSince == 0L) inRangeSince = now
+        if (!hingeWant) inRangeSince = 0L
+        // úspora: keď hodiny bežia, nič nesledujeme; v rozsahu sledujeme najviac 30 s
+        val want = !MainActivity.visible && (
+            (settings.autoStart && charging && !launchedThisCharge) ||
+                (hingeWant && now - inRangeSince < 30_000))
         if (want == accOn) return
         accOn = want
         val acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         if (want) {
             // krátky wakelock, aby senzory bežali aj pri zhasnutej obrazovke
-            runCatching { wake.acquire(15_000) }
-            sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI)
+            runCatching { wake.acquire(8_000) }
+            sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_NORMAL, 500_000)
         } else {
             sensors.unregisterListener(this, acc)
             runCatching { if (wake.isHeld) wake.release() }

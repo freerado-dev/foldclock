@@ -86,10 +86,15 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     var themes by remember { mutableStateOf(ThemeStore.load(ctx)) }
     fun setThemes(l: List<Theme>) { themes = l; ThemeStore.save(ctx, l) }
 
-    val now by produceState(LocalDateTime.now()) {
+    var showMenu by remember { mutableStateOf(false) }
+    // úspora batérie: bez sekúnd a mimo nastavení sa prekresľuje len raz za minútu
+    val fast = settings.seconds || showMenu
+    val now by produceState(LocalDateTime.now().withNano(0).let { if (fast) it else it.withSecond(0) }, fast) {
         while (true) {
-            value = LocalDateTime.now()
-            delay(1000L - System.currentTimeMillis() % 1000L)
+            val t = LocalDateTime.now().withNano(0)
+            value = if (fast) t else t.withSecond(0)
+            val ms = System.currentTimeMillis()
+            delay(if (fast) 1000L - ms % 1000L else 60_000L - ms % 60_000L + 20L)
         }
     }
     // počas posúvania jasu sa nočný režim na chvíľu ukáže ako náhľad
@@ -120,7 +125,6 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
         with(density) { IntOffset(Random.nextInt(-8, 9).dp.roundToPx(), Random.nextInt(-8, 9).dp.roundToPx()) }
     }
 
-    var showMenu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
     LaunchedEffect(showMenu, settings) { if (showMenu) { delay(if (settings.autoHinge) 20000 else 10000); showMenu = false } }
@@ -315,7 +319,7 @@ fun DigitalClock(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(h, style = style, color = main)
-                Text(":", style = style, color = accent.copy(alpha = if (!blink || now.second % 2 == 0) 1f else 0.35f))
+                Text(":", style = style, color = accent)
                 Text(m, style = style, color = accent)
                 if (!s.use24h) Text(if (now.hour < 12) " AM" else " PM", style = style.copy(fontSize = size * 0.18f), color = main)
             }
