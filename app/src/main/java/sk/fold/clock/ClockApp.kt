@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.delay
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.combinedClickable
 import java.time.LocalDateTime
@@ -78,7 +80,10 @@ val LocalSettings = staticCompositionLocalOf { Settings() }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit) {
+fun ClockApp(
+    posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit,
+    keepScreenOn: (Boolean) -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(Settings.load(ctx)) }
@@ -103,10 +108,29 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
     val night = nightPreview || when (settings.night) {
         NightMode.On -> true
         NightMode.Off -> false
-        NightMode.Auto -> now.hour >= 22 || now.hour < 6
+        NightMode.Auto -> settings.isNight(now.hour)
     }
     val lvl = settings.nightLevel
-    LaunchedEffect(night, lvl) { setBrightness(if (night) 0.01f + lvl * lvl * 0.6f else -1f) }
+    // v noci po minúte bez dotyku zhasnúť: obrazovka čierna a systém displej vypne.
+    // Po zapnutí obrazovky (alebo dotyku) sa hodiny hneď ukážu nad zámkou.
+    var touch by remember { mutableIntStateOf(0) }
+    var sleeping by remember { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) touch++
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(touch, night, settings.nightOff) {
+        sleeping = false
+        if (night && settings.nightOff && !inDream) { delay(60_000); sleeping = true }
+    }
+    LaunchedEffect(sleeping) { keepScreenOn(!sleeping) }
+    LaunchedEffect(night, lvl, sleeping) {
+        setBrightness(if (sleeping) 0f else if (night) 0.01f + lvl * lvl * 0.6f else -1f)
+    }
     val nightMain = lerp(NightRed, NightBright, lvl)
 
     val pager = rememberPagerState(initialPage = settings.page.coerceIn(0, themes.size - 1)) { themes.size }
@@ -147,6 +171,11 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             .fillMaxSize()
             .background(Color.Black)
             .graphicsLayer { rotationZ = if (settings.flip) 180f else 0f }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) { awaitPointerEvent(PointerEventPass.Initial); touch++ }
+                }
+            }
             .combinedClickable(
                 remember { MutableInteractionSource() }, null,
                 onLongClick = { if (!inDream) { showMenu = false; editing = true } },
@@ -235,6 +264,7 @@ fun ClockApp(posture: Posture, inDream: Boolean, setBrightness: (Float) -> Unit)
             },
             onClose = { showAll = false },
         )
+        if (sleeping) Box(Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, null) {})
     }
     }
 }
@@ -478,6 +508,19 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, themeName: St
             Pill(if (s.use24h) "24 h" else "12 h", true) { onChange(s.copy(use24h = !s.use24h)) }
             Pill("Sekundy", s.seconds) { onChange(s.copy(seconds = !s.seconds)) }
         }
+        if (s.night == NightMode.Auto) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Noc od", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            Pill("−", false) { onChange(s.copy(nightStart = (s.nightStart + 23) % 24)) }
+            Text("${s.nightStart}:00", color = Color.White, fontSize = 15.sp)
+            Pill("+", false) { onChange(s.copy(nightStart = (s.nightStart + 1) % 24)) }
+            Spacer(Modifier.width(8.dp))
+            Text("do", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            Pill("−", false) { onChange(s.copy(nightEnd = (s.nightEnd + 23) % 24)) }
+            Text("${s.nightEnd}:00", color = Color.White, fontSize = 15.sp)
+            Pill("+", false) { onChange(s.copy(nightEnd = (s.nightEnd + 1) % 24)) }
+        }
+        if (s.night != NightMode.Off && !LocalInDream.current)
+            Pill("Zhasnúť displej v noci (po 1 min bez dotyku)", s.nightOff) { onChange(s.copy(nightOff = !s.nightOff)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Otočiť 180°", s.flip) { onChange(s.copy(flip = !s.flip)) }
             Pill("Batéria", s.battery) { onChange(s.copy(battery = !s.battery)) }

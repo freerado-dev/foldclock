@@ -138,6 +138,10 @@ class MainActivity : ComponentActivity() {
                 setBrightness = { b ->
                     window.attributes = window.attributes.apply { screenBrightness = b }
                 },
+                keepScreenOn = { on ->
+                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                },
             )
         }
     }
