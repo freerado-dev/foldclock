@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 
 enum class ClockStyle(val label: String) { Bold("Výrazné"), Analog("Ručičky"), Thin("Tenké"), Stack("Stĺpec"), Serif("Elegantné"), Neon("Neón") }
-enum class NightMode(val label: String) { Auto("Auto"), On("Zapnutý"), Off("Vypnutý") }
+enum class NightMode(val label: String) { Auto("Auto"), On("Zapnutý"), Off("Vypnutý") } // Auto sa už nepoužíva
 
 val Accents = listOf(
     Color(0xFF7FD6FF), // ľadová modrá
@@ -59,7 +59,8 @@ data class Settings(
                 accent = p.getInt("accent", 0).coerceIn(0, Accents.size - 1),
                 use24h = p.getBoolean("24h", true),
                 seconds = p.getBoolean("sec", false),
-                night = runCatching { NightMode.valueOf(p.getString("night", "Auto")!!) }.getOrDefault(NightMode.Auto),
+                // nočný režim je len zapnutý/vypnutý a drží, kým ho používateľ nezruší (staré „Auto“ = zapnutý)
+                night = when (p.getString("night", "Off")) { "On", "Auto" -> NightMode.On; else -> NightMode.Off },
                 autoStart = p.getBoolean("auto", false),
                 battery = p.getBoolean("batt", true),
                 flip = p.getBoolean("flip", false),

@@ -108,7 +108,7 @@ fun ClockApp(
     val night = nightPreview || when (settings.night) {
         NightMode.On -> true
         NightMode.Off -> false
-        NightMode.Auto -> settings.isNight(now.hour)
+        NightMode.Auto -> true
     }
     val lvl = settings.nightLevel
     // v noci po minúte bez dotyku zhasnúť: obrazovka čierna a systém displej vypne.
@@ -118,7 +118,10 @@ fun ClockApp(
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) touch++
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                touch++
+                settings = Settings.load(ctx)
+            }
         }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
@@ -502,22 +505,11 @@ private fun SettingsBar(s: Settings, onChange: (Settings) -> Unit, themeName: St
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Nočný: ${s.night.label}", s.night != NightMode.Off) {
-                onChange(s.copy(night = NightMode.entries[(s.night.ordinal + 1) % NightMode.entries.size]))
+            Pill("Nočný režim", s.night == NightMode.On) {
+                onChange(s.copy(night = if (s.night == NightMode.On) NightMode.Off else NightMode.On))
             }
             Pill(if (s.use24h) "24 h" else "12 h", true) { onChange(s.copy(use24h = !s.use24h)) }
             Pill("Sekundy", s.seconds) { onChange(s.copy(seconds = !s.seconds)) }
-        }
-        if (s.night == NightMode.Auto) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Noc od", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-            Pill("−", false) { onChange(s.copy(nightStart = (s.nightStart + 23) % 24)) }
-            Text("${s.nightStart}:00", color = Color.White, fontSize = 15.sp)
-            Pill("+", false) { onChange(s.copy(nightStart = (s.nightStart + 1) % 24)) }
-            Spacer(Modifier.width(8.dp))
-            Text("do", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-            Pill("−", false) { onChange(s.copy(nightEnd = (s.nightEnd + 23) % 24)) }
-            Text("${s.nightEnd}:00", color = Color.White, fontSize = 15.sp)
-            Pill("+", false) { onChange(s.copy(nightEnd = (s.nightEnd + 1) % 24)) }
         }
         if (s.night != NightMode.Off && !LocalInDream.current)
             Pill("Zhasnúť displej v noci (po 1 min bez dotyku)", s.nightOff) { onChange(s.copy(nightOff = !s.nightOff)) }
